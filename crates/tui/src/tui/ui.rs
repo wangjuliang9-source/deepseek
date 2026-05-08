@@ -4063,13 +4063,23 @@ async fn apply_model_picker_choice(
     let mut persist_warning: Option<String> = None;
     match crate::settings::Settings::load() {
         Ok(mut settings) => {
+            let mut settings_changed = false;
             if model_changed {
-                let _ = settings.set("default_model", &model);
+                match settings.set("default_model", &model) {
+                    Ok(()) => settings_changed = true,
+                    Err(err) => persist_warning = Some(format!("(model not persisted: {err})")),
+                }
             }
             if effort_changed {
-                let _ = settings.set("reasoning_effort", effort.as_setting());
+                match settings.set("reasoning_effort", effort.as_setting()) {
+                    Ok(()) => settings_changed = true,
+                    Err(err) if persist_warning.is_none() => {
+                        persist_warning = Some(format!("(thinking not persisted: {err})"));
+                    }
+                    Err(_) => {}
+                }
             }
-            if let Err(err) = settings.save() {
+            if settings_changed && let Err(err) = settings.save() {
                 persist_warning = Some(format!("(not persisted: {err})"));
             }
         }
@@ -4630,8 +4640,34 @@ async fn apply_command_result(
             }
             AppAction::OpenModelPicker => {
                 if app.view_stack.top_kind() != Some(ModalKind::ModelPicker) {
-                    app.view_stack
-                        .push(crate::tui::model_picker::ModelPickerView::new(app));
+                    app.status_message =
+                        Some(format!("Fetching {} models...", app.api_provider.as_str()));
+                    let picker = match fetch_available_models(config).await {
+                        Ok(models) if !models.is_empty() => {
+                            let count = models.len();
+                            app.status_message = Some(format!("Found {count} model(s)"));
+                            crate::tui::model_picker::ModelPickerView::new_with_models(app, models)
+                        }
+                        Ok(_) => {
+                            app.status_message = Some(format!(
+                                "{} returned no models; showing defaults",
+                                app.api_provider.as_str()
+                            ));
+                            crate::tui::model_picker::ModelPickerView::new(app)
+                        }
+                        Err(error) => {
+                            app.add_message(HistoryCell::System {
+                                content: format!(
+                                    "Failed to fetch {} models: {error}. Showing built-in defaults.",
+                                    app.api_provider.as_str()
+                                ),
+                            });
+                            app.status_message =
+                                Some("Model fetch failed; showing defaults".to_string());
+                            crate::tui::model_picker::ModelPickerView::new(app)
+                        }
+                    };
+                    app.view_stack.push(picker);
                 }
             }
             AppAction::OpenProviderPicker => {
