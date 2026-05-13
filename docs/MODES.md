@@ -77,15 +77,15 @@ See `MCP.md`.
 
 Run `deepseek --help` for the canonical list. Common flags:
 
-- `-p, --prompt <TEXT>`: one-shot prompt mode (prints and exits)
+- `deepseek exec <PROMPT>`: non-interactive prompt mode (prints and exits)
 - `deepseek exec --output-format stream-json <PROMPT>`: emit one JSON object per line for harnesses and backend wrappers
-- `deepseek exec --resume <ID|PREFIX> <PROMPT>` / `--session-id <ID|PREFIX>`: continue a saved session non-interactively
+- `deepseek exec --resume <ID|PREFIX> <PROMPT>`: continue a saved session non-interactively
 - `deepseek exec --continue <PROMPT>`: continue the most recent saved session for this workspace non-interactively
 - `--model <MODEL>`: when using the `deepseek` facade, forward a DeepSeek model override to the TUI
 - `--workspace <DIR>`: workspace root for file tools
 - `--yolo`: start in YOLO mode
-- `-r, --resume <ID|PREFIX|latest>`: resume a saved session
-- `-c, --continue`: resume the most recent session in this workspace
+- `deepseek resume <ID|PREFIX>`: resume a saved session
+- `deepseek resume --last`: resume the most recent session in this workspace
 - `--max-subagents <N>`: clamp to `1..=20`
 - `--mouse-capture` / `--no-mouse-capture`: opt in or out of internal mouse scrolling, transcript selection, right-click context actions, and transcript scrollbar dragging. Mouse capture is enabled by default on non-Windows terminals so drag selection copies only transcript text and stays scoped to the transcript pane; hold Shift while dragging or use `--no-mouse-capture` for raw terminal selection. It defaults off on Windows (CMD/terminal mouse-escape spam in the prompt) and inside JetBrains JediTerm — PyCharm/IDEA/CLion/etc. — where the terminal advertises mouse support but forwards SGR mouse events as raw text (#878, #898). Use `--mouse-capture` to opt in anywhere it's defaulted off. On Windows, raw terminal selection may cross the right sidebar because the terminal, not the TUI, owns the selection.
 - `--profile <NAME>`: select config profile

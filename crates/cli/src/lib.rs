@@ -538,7 +538,7 @@ fn run() -> Result<()> {
                 },
             );
             if !prompt.is_empty() {
-                forwarded.push("--prompt".to_string());
+                forwarded.push("exec".to_string());
                 forwarded.push(prompt);
             }
             delegate_to_tui(&cli, &resolved_runtime, forwarded)
