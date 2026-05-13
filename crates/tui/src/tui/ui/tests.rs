@@ -60,7 +60,7 @@ impl Drop for ConfigPathEnvGuard {
 fn resume_hint_uses_canonical_resume_command() {
     assert_eq!(
         resume_hint_text(),
-        "To continue this session, execute deepseek run --continue"
+        "To continue this session, execute deepseek resume --last"
     );
     assert!(should_show_resume_hint(Some(
         "019dd9d6-4f44-7c83-9863-59674a12b827"

@@ -115,10 +115,6 @@ struct Cli {
     #[command(flatten)]
     feature_toggles: FeatureToggles,
 
-    /// Send a one-shot prompt (non-interactive)
-    #[arg(short, long, value_name = "PROMPT", num_args = 1..)]
-    prompt: Vec<String>,
-
     /// YOLO mode: enable agent tools + shell execution
     #[arg(long)]
     yolo: bool,
@@ -142,14 +138,6 @@ struct Cli {
     /// Workspace directory for file operations
     #[arg(short, long)]
     workspace: Option<PathBuf>,
-
-    /// Resume a previous session by ID or prefix
-    #[arg(short, long)]
-    resume: Option<String>,
-
-    /// Continue the most recent session in this workspace
-    #[arg(short = 'c', long = "continue")]
-    continue_session: bool,
 
     /// Deprecated compatibility flag; the interactive TUI always owns the
     /// alternate screen so terminal scrollback cannot hijack the viewport.
@@ -231,6 +219,12 @@ enum Commands {
         /// `--checkout` because dirty trees fail it loudly.
         #[arg(long, default_value_t = false)]
         checkout: bool,
+        /// Resume a previous session by ID or prefix
+        #[arg(long)]
+        resume: Option<String>,
+        /// Continue the most recent session in this workspace
+        #[arg(long = "continue")]
+        continue_session: bool,
     },
     /// Apply a patch file (or stdin) to the working tree
     Apply(ApplyArgs),
@@ -757,9 +751,11 @@ async fn main() -> Result<()> {
                 number,
                 repo,
                 checkout,
+                resume,
+                continue_session,
             } => {
                 let config = load_config_from_cli(&cli)?;
-                run_pr(&cli, &config, number, repo.as_deref(), checkout).await
+                run_pr(&cli, &config, number, repo.as_deref(), checkout, resume, continue_session).await
             }
             Commands::Apply(args) => run_apply(args),
             Commands::Eval(args) => run_eval(args),
@@ -833,23 +829,10 @@ async fn main() -> Result<()> {
         };
     }
 
-    // One-shot prompt mode
+    // Plain `deepseek` starts fresh: interrupted snapshots are preserved
+    // for explicit resume, but never auto-attached.
     let config = load_config_from_cli(&cli)?;
-    if !cli.prompt.is_empty() {
-        let prompt = join_prompt_parts(&cli.prompt);
-        let model = config.default_model();
-        return run_one_shot(&config, &model, &prompt).await;
-    }
-
-    // Handle session resume. Plain `deepseek` starts fresh: interrupted
-    // snapshots are preserved for explicit resume, but never auto-attached.
-    let resume_session_id = if cli.continue_session {
-        let workspace = resolve_workspace(&cli);
-        recover_interrupted_checkpoint_for_resume(&workspace)
-            .or_else(|| latest_session_id_for_workspace(&workspace).ok().flatten())
-    } else if let Some(id) = cli.resume.clone() {
-        Some(id)
-    } else if !cli.fresh {
+    let resume_session_id = if !cli.fresh {
         let workspace = resolve_workspace(&cli);
         preserve_interrupted_checkpoint_for_explicit_resume(&workspace);
         None
@@ -2917,12 +2900,12 @@ fn list_sessions(limit: usize, search: Option<String>) -> Result<()> {
     println!();
     println!(
         "Resume with: {} {}",
-        "deepseek --resume".truecolor(blue_r, blue_g, blue_b),
+        "deepseek resume".truecolor(blue_r, blue_g, blue_b),
         "<session-id>".dimmed()
     );
     println!(
         "Continue latest in this workspace: {}",
-        "deepseek --continue".truecolor(blue_r, blue_g, blue_b)
+        "deepseek resume --last".truecolor(blue_r, blue_g, blue_b)
     );
 
     Ok(())
@@ -3021,6 +3004,11 @@ fn run_logout() -> Result<()> {
 
 fn resolve_session_id(session_id: Option<String>, last: bool, workspace: &Path) -> Result<String> {
     if last {
+        // Prefer an interrupted checkpoint from a crash, then fall back
+        // to the latest saved session.
+        if let Some(id) = recover_interrupted_checkpoint_for_resume(workspace) {
+            return Ok(id);
+        }
         return latest_session_id_for_workspace(workspace)?.ok_or_else(|| {
             anyhow!(
                 "No saved sessions found for workspace {}. Use `deepseek sessions` to list all sessions, or `deepseek resume <SESSION_ID>` to resume one explicitly.",
@@ -3193,6 +3181,8 @@ async fn run_pr(
     number: u32,
     repo: Option<&str>,
     checkout: bool,
+    resume: Option<String>,
+    continue_session: bool,
 ) -> Result<()> {
     if !is_command_available("gh") {
         bail!(
@@ -3215,11 +3205,11 @@ async fn run_pr(
     }
 
     let prompt = format_pr_prompt(number, &view, &diff);
-    let resume_session_id = if cli.continue_session {
+    let resume_session_id = if continue_session {
         let workspace = resolve_workspace(cli);
         latest_session_id_for_workspace(&workspace).ok().flatten()
     } else {
-        cli.resume.clone()
+        resume
     };
     run_interactive(cli, config, resume_session_id, Some(prompt)).await
 }
@@ -4080,7 +4070,7 @@ fn preserve_interrupted_checkpoint_for_explicit_resume(launch_workspace: &Path) 
     if session_manager::workspace_scope_matches(&session_workspace, launch_workspace) {
         eprintln!(
             "Found an in-flight session snapshot ({age_str}). Starting a new \
-             session. Run `deepseek --continue` to resume it."
+             session. Run `deepseek resume --last` to resume it."
         );
     } else {
         eprintln!(
@@ -5123,13 +5113,6 @@ mod terminal_mode_tests {
 
     fn parse_cli(args: &[&str]) -> Cli {
         Cli::try_parse_from(args).expect("CLI args should parse")
-    }
-
-    #[test]
-    fn prompt_flag_accepts_split_prompt_words_for_windows_cmd_shims() {
-        let cli = parse_cli(&["deepseek", "-p", "hello", "world"]);
-
-        assert_eq!(cli.prompt, vec!["hello", "world"]);
     }
 
     #[test]
